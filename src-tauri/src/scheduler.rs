@@ -28,7 +28,7 @@ pub fn start(app: AppHandle) {
                 && Instant::now() >= next_send
             {
                 state.store.update(|c| c.last_auto_run = today.clone());
-                match crate::run_send(&app, None).await {
+                match crate::run_send(&app, None, false).await {
                     Ok(s) => crate::notify_summary(&app, &s),
                     Err(e) => {
                         // Повторим через 30 минут (например, если не было входа или интернета).

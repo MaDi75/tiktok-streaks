@@ -145,29 +145,46 @@ async fn open_chat(cdp: &Cdp, sel: &Selectors, name: &str) -> Result<()> {
         .await?;
     let (x, y) = point(&pt).ok_or_else(|| anyhow!("Чат не найден в списке"))?;
     cdp.click(x, y).await?;
-    sleep(Duration::from_millis(2000)).await;
 
-    let opened = cdp
-        .eval(&js(
-            sel,
-            &format!(
-                r#"const want = {};
+    // Ждём не фиксированные 2 секунды, а ровно до момента, когда открылся нужный чат
+    // и появилось поле ввода (обычно 0,3–0,8 с), максимум 6 секунд.
+    let probe = js(
+        sel,
+        &format!(
+            r#"const want = {};
 const h = S.chatHeader && document.querySelector(S.chatHeader);
-if (h) return h.textContent.trim() === want;
-return [...document.querySelectorAll('p,span,a,h1,h2,h3,div')].some(e =>
-  !e.closest(S.chatItem) && e.children.length === 0 && e.textContent.trim() === want);"#,
-                json!(name)
-            ),
-        ))
-        .await?;
-    if opened.as_bool() != Some(true) {
-        bail!("Не удалось убедиться, что открыт чат именно с этим человеком");
+const ok = h ? h.textContent.trim() === want
+  : [...document.querySelectorAll('p,span,a,h1,h2,h3,div')].some(e =>
+      !e.closest(S.chatItem) && e.children.length === 0 && e.textContent.trim() === want);
+return ok && !!editor();"#,
+            json!(name)
+        ),
+    );
+    for _ in 0..40 {
+        sleep(Duration::from_millis(150)).await;
+        if cdp.eval(&probe).await?.as_bool() == Some(true) {
+            return Ok(());
+        }
     }
-    Ok(())
+    bail!("Не удалось убедиться, что открыт чат именно с этим человеком")
+}
+
+/// Ждёт, пока поле ввода опустеет (= сообщение ушло). Возвращает true, если опустело.
+async fn wait_sent(cdp: &Cdp, left_js: &str, max_ms: u64) -> Result<bool> {
+    let mut waited = 0;
+    while waited < max_ms {
+        sleep(Duration::from_millis(150)).await;
+        waited += 150;
+        if cdp.eval(left_js).await?.as_str().unwrap_or("").is_empty() {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Открывает чат с человеком и отправляет ему сообщение.
-pub async fn send_to(cdp: &Cdp, sel: &Selectors, name: &str, text: &str) -> Result<()> {
+/// `fast` — быстрый режим: минимальные задержки при наборе.
+pub async fn send_to(cdp: &Cdp, sel: &Selectors, name: &str, text: &str, fast: bool) -> Result<()> {
     open_chat(cdp, sel, name).await.map_err(|e| anyhow!("{e} — отправка отменена"))?;
 
     let ip = cdp
@@ -178,23 +195,21 @@ pub async fn send_to(cdp: &Cdp, sel: &Selectors, name: &str, text: &str) -> Resu
         .await?;
     let (x, y) = point(&ip).ok_or_else(|| anyhow!("Не найдено поле ввода сообщения"))?;
     cdp.click(x, y).await?;
-    sleep(Duration::from_millis(300)).await;
+    sleep(Duration::from_millis(if fast { 80 } else { 300 })).await;
     cdp.call("Input.insertText", json!({ "text": text })).await?;
-    sleep(Duration::from_millis(600)).await;
+    sleep(Duration::from_millis(if fast { 150 } else { 600 })).await;
     cdp.press_enter().await?;
-    sleep(Duration::from_millis(1500)).await;
 
     // Поле очистилось — значит, отправилось. Если нет — пробуем кнопку отправки.
     let left_js = js(sel, "const ed = editor(); return ed ? ed.textContent.trim() : '';");
-    if !cdp.eval(&left_js).await?.as_str().unwrap_or("").is_empty() {
+    if !wait_sent(cdp, &left_js, 2500).await? {
         let b = cdp
             .eval(&js(sel, "const b = S.sendButton && document.querySelector(S.sendButton); return b ? center(b) : null;"))
             .await?;
         if let Some((x, y)) = point(&b) {
             cdp.click(x, y).await?;
-            sleep(Duration::from_millis(1500)).await;
         }
-        if !cdp.eval(&left_js).await?.as_str().unwrap_or("").is_empty() {
+        if !wait_sent(cdp, &left_js, 2500).await? {
             bail!("Сообщение не отправилось (текст остался в поле ввода)");
         }
     }

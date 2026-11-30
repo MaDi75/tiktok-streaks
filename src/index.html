@@ -41,6 +41,9 @@
       </div>
 
       <button id="btnSendAll" class="primary">Отправить всем <span id="markedCount">0</span></button>
+      <label class="row fastRow" title="Без пауз между людьми: все сообщения уходят за секунды">
+        <input id="fastMode" type="checkbox"> ⚡ Быстрый режим <span class="muted">— без пауз, за секунды</span>
+      </label>
 
       <div class="card">
         <h3>Защита серии</h3>
@@ -73,7 +76,7 @@
             <button id="btnTgCode" class="ghost wide">Получить код привязки</button>
             <div id="tgCode" class="tgCode hidden"></div>
           </div>
-          <p class="muted">Команды: /status, /send, /send имя, /check</p>
+          <p class="muted">Команды: /status, /send, /fast, /send имя, /check</p>
           <div class="inline">
             <button id="btnTgUnlink" class="ghost small hidden">Отвязать</button>
             <button id="btnTgRemove" class="ghost small">Удалить бота</button>

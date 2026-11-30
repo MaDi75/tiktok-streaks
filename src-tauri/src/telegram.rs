@@ -62,7 +62,7 @@ pub fn status_text(cfg: &store::Config) -> String {
     s
 }
 
-const HELP: &str = "Команды:\n/status — кому отправлено и кто ответил\n/send — отправить всем отмеченным\n/send имя — отправить одному\n/check — проверить, кто ответил сегодня";
+const HELP: &str = "Команды:\n/status — кому отправлено и кто ответил\n/send — отправить всем отмеченным\n/fast — ⚡ быстро отправить всем отмеченным\n/send имя — отправить одному\n/check — проверить, кто ответил сегодня";
 
 async fn handle(app: &AppHandle, token: &str, upd: &Value) {
     let msg = &upd["message"];
@@ -93,13 +93,22 @@ async fn handle(app: &AppHandle, token: &str, upd: &Value) {
 
     if text == "/status" {
         let _ = send(token, chat_id, &status_text(&cfg)).await;
+    } else if text == "/fast" {
+        let _ = send(token, chat_id, "⚡ Быстро отправляю всем… итог пришлю сюда.").await;
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            match crate::run_send(&app, None, true).await {
+                Ok(s) => crate::notify_summary(&app, &s),
+                Err(e) => crate::notify(&app, &format!("Не получилось: {e}")),
+            }
+        });
     } else if let Some(rest) = text.strip_prefix("/send") {
         let name = rest.trim();
         let only = if name.is_empty() { None } else { Some(name.to_string()) };
         let _ = send(token, chat_id, "Отправляю… итог пришлю сюда.").await;
         let app = app.clone();
         tauri::async_runtime::spawn(async move {
-            match crate::run_send(&app, only).await {
+            match crate::run_send(&app, only, false).await {
                 Ok(s) => crate::notify_summary(&app, &s),
                 Err(e) => crate::notify(&app, &format!("Не получилось: {e}")),
             }

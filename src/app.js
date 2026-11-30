@@ -290,6 +290,10 @@ $('autoTime').onchange = e => { cfg.autoTime = e.target.value || '20:00'; save()
 $('skipToday').onchange = e => { cfg.skipIfSentToday = e.target.checked; save(); };
 $('guardEnabled').onchange = e => { cfg.guardEnabled = e.target.checked; save(); };
 $('guardTime').onchange = e => { cfg.guardTime = e.target.value || '21:00'; save(); };
+$('fastMode').onchange = e => {
+  cfg.fastMode = e.target.checked; save();
+  if (cfg.fastMode) toast('⚡ Быстрый режим включён. Если отправлять так очень часто, TikTok может временно ограничить сообщения');
+};
 $('hideBrowser').onchange = e => {
   cfg.hideBrowser = e.target.checked; save();
   if (cfg.hideBrowser) invoke('hide_browser_now').catch(() => {});
@@ -349,6 +353,7 @@ $('btnTheme').onclick = () =>
   $('guardEnabled').checked = cfg.guardEnabled;
   $('guardTime').value = cfg.guardTime;
   $('hideBrowser').checked = cfg.hideBrowser;
+  $('fastMode').checked = cfg.fastMode;
   $('selectors').value = JSON.stringify(cfg.selectors, null, 2);
   $('autostart').checked = await invoke('get_autostart').catch(() => false);
   $('appVersion').textContent = 'v' + await invoke('app_version').catch(() => '');

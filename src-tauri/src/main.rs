@@ -126,10 +126,12 @@ async fn pause(min_ms: u64, max_ms: u64) {
 }
 
 /// Отправка всем отмеченным (или одному человеку, если указан `only`).
-pub async fn run_send(app: &AppHandle, only: Option<String>) -> Result<Summary, String> {
+/// `force_fast` — быстро в этот раз, даже если быстрый режим выключен в настройках.
+pub async fn run_send(app: &AppHandle, only: Option<String>, force_fast: bool) -> Result<Summary, String> {
     let state = app.state::<AppState>();
     let _guard = state.busy.try_lock().map_err(|_| "Приложение уже занято отправкой или проверкой".to_string())?;
     let cfg = state.store.get();
+    let fast = force_fast || cfg.fast_mode;
     let today = store::today();
     let single = only.is_some();
     let targets: Vec<String> = match only {
@@ -165,7 +167,7 @@ pub async fn run_send(app: &AppHandle, only: Option<String>) -> Result<Summary, 
             .filter(|s| !s.trim().is_empty())
             .cloned()
             .unwrap_or_else(|| cfg.default_message.clone());
-        match tiktok::send_to(&cdp, &cfg.selectors, name, &msg).await {
+        match tiktok::send_to(&cdp, &cfg.selectors, name, &msg, fast).await {
             Ok(()) => {
                 sum.sent += 1;
                 state.store.update(|c| {
@@ -179,8 +181,8 @@ pub async fn run_send(app: &AppHandle, only: Option<String>) -> Result<Summary, 
             }
         }
         if i + 1 < total {
-            // Случайная пауза, чтобы не выглядеть как бот.
-            pause(3000, 10000).await;
+            // Случайная пауза, чтобы не выглядеть как бот; в быстром режиме — короткая.
+            if fast { pause(300, 900).await } else { pause(2000, 6000).await }
         }
     }
     let _ = app.emit("send-finished", sum.clone());
@@ -276,6 +278,7 @@ fn save_config(state: State<AppState>, cfg: store::Config) {
         c.guard_enabled = cfg.guard_enabled;
         c.guard_time = cfg.guard_time;
         c.hide_browser = cfg.hide_browser;
+        c.fast_mode = cfg.fast_mode;
         c.telegram_token = cfg.telegram_token.trim().to_string();
         c.selectors = cfg.selectors;
     });
@@ -321,14 +324,14 @@ async fn refresh_chats(state: State<'_, AppState>) -> Result<Vec<store::Chat>, S
 
 #[tauri::command]
 async fn send_all(app: AppHandle) -> Result<Summary, String> {
-    let s = run_send(&app, None).await?;
+    let s = run_send(&app, None, false).await?;
     notify_summary(&app, &s);
     Ok(s)
 }
 
 #[tauri::command]
 async fn send_one(app: AppHandle, name: String) -> Result<Summary, String> {
-    run_send(&app, Some(name)).await
+    run_send(&app, Some(name), false).await
 }
 
 #[tauri::command]
@@ -472,7 +475,7 @@ fn spawn_task(app: &AppHandle, check: bool) {
                 notify(&app, &e);
             }
         } else {
-            match run_send(&app, None).await {
+            match run_send(&app, None, false).await {
                 Ok(s) => notify_summary(&app, &s),
                 Err(e) => notify(&app, &e),
             }

@@ -84,6 +84,8 @@ pub struct Config {
 
     // --- браузер ---
     pub hide_browser: bool,
+    /// Быстрый режим: без «человеческих» пауз между людьми.
+    pub fast_mode: bool,
 
     // --- Telegram ---
     pub telegram_token: String,
@@ -111,6 +113,7 @@ impl Default for Config {
             replies_checked: String::new(),
             last_guard_run: String::new(),
             hide_browser: true,
+            fast_mode: false,
             telegram_token: String::new(),
             telegram_chat_id: 0,
             selectors: Selectors::default(),

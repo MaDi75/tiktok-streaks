@@ -106,6 +106,7 @@ main { flex: 1; display: grid; grid-template-columns: 1fr 340px; min-height: 0; 
 }
 #selectors { font: 12px Consolas, monospace; resize: vertical; margin-top: 8px; }
 .row { display: flex; gap: 8px; align-items: center; margin: 6px 0; }
+.fastRow { justify-content: center; margin: -4px 0 12px; font-size: 13px; cursor: pointer; }
 #autoTime, #guardTime { background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 3px 6px; color-scheme: var(--scheme); }
 summary { cursor: pointer; color: var(--muted); }
 
