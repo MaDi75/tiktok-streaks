@@ -4,10 +4,12 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod browser;
+mod hub;
 mod scheduler;
 mod store;
 mod telegram;
 mod tiktok;
+mod updates;
 
 /// Подпись автора — вшивается в бинарник для доказательства авторства при копировании.
 /// `#[used]` не даёт линкеру её выкинуть. Не удалять.
@@ -467,6 +469,48 @@ fn show_main(app: &AppHandle) {
     }
 }
 
+/// Нажатие пункта меню — из своего трея или из TrayHub (`--hub=<id>`).
+fn handle_menu(app: &AppHandle, id: &str) {
+    if updates::handle(app, id) {
+        return;
+    }
+    match id {
+        "open" => show_main(app),
+        "send" => spawn_task(app, false),
+        "check" => spawn_task(app, true),
+        "quit" => app.exit(0),
+        _ => {}
+    }
+}
+
+/// TrayHub запущен — прячем свой значок; закрылся — возвращаем.
+fn apply_hub(app: &AppHandle, hidden: bool) {
+    if let Some(tray) = app.tray_by_id("main") {
+        let _ = tray.set_visible(!hidden);
+    }
+}
+
+/// То же меню — для TrayHub.
+fn publish_hub_on(_app: &AppHandle) {
+    publish_hub();
+}
+
+fn publish_hub() {
+    use hub::Item;
+    static ICON: &[u8] = include_bytes!("../icons/32x32.png");
+    let items = [
+        Item::action("open", "Открыть"),
+        Item::Sep,
+        Item::action("send", "Отправить сейчас"),
+        Item::action("check", "Проверить ответы"),
+        Item::Sep,
+        Item::action("update", updates::menu_label().0).enabled(updates::menu_label().1),
+        Item::action("quit", "Выход"),
+    ];
+    hub::put_icon("tiktokstreaks", ICON);
+    hub::publish_full("tiktokstreaks", "TikTok Streaks", "", updates::attention().as_deref(), &items);
+}
+
 fn spawn_task(app: &AppHandle, check: bool) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
@@ -484,10 +528,20 @@ fn spawn_task(app: &AppHandle, check: bool) {
 }
 
 fn main() {
+    let hub_action = hub::action(&std::env::args().collect::<Vec<_>>());
     tauri::Builder::default()
+        // Второй запуск не открывает вторую копию, а передаёт команду первой (так работает и TrayHub).
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            if let Some(a) = hub::action(&args) {
+                handle_menu(app, &a);
+            } else if !args.iter().any(|a| a == "--minimized") {
+                show_main(app);
+            }
+        }))
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec!["--minimized"])))
-        .setup(|app| {
+        .setup(move |app| {
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
             app.manage(AppState {
@@ -500,19 +554,15 @@ fn main() {
             let open_i = MenuItem::with_id(app, "open", "Открыть", true, None::<&str>)?;
             let send_i = MenuItem::with_id(app, "send", "Отправить сейчас", true, None::<&str>)?;
             let check_i = MenuItem::with_id(app, "check", "Проверить ответы", true, None::<&str>)?;
+            let upd_i = MenuItem::with_id(app, "update", "Проверить обновления", true, None::<&str>)?;
             let quit_i = MenuItem::with_id(app, "quit", "Выход", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&open_i, &send_i, &check_i, &quit_i])?;
-            TrayIconBuilder::new()
+            let menu = Menu::with_items(app, &[&open_i, &send_i, &check_i, &upd_i, &quit_i])?;
+            hub::watch(app.handle(), apply_hub);
+            TrayIconBuilder::with_id("main")
                 .icon(app.default_window_icon().unwrap().clone())
                 .tooltip("TikTok Streaks")
                 .menu(&menu)
-                .on_menu_event(|app, ev| match ev.id.as_ref() {
-                    "open" => show_main(app),
-                    "send" => spawn_task(app, false),
-                    "check" => spawn_task(app, true),
-                    "quit" => app.exit(0),
-                    _ => {}
-                })
+                .on_menu_event(|app, ev| handle_menu(app, ev.id.as_ref()))
                 .on_tray_icon_event(|tray, ev| {
                     if let TrayIconEvent::DoubleClick { button: MouseButton::Left, .. } = ev {
                         show_main(tray.app_handle());
@@ -520,8 +570,14 @@ fn main() {
                 })
                 .build(app)?;
 
-            if !std::env::args().any(|a| a == "--minimized") {
-                show_main(app.handle());
+            apply_hub(app.handle(), hub::tray_hidden());
+            publish_hub();
+            updates::start(app.handle(), publish_hub_on);
+            match hub_action.as_deref() {
+                Some("open") => show_main(app.handle()),
+                Some(a) => handle_menu(app.handle(), a),
+                None if !std::env::args().any(|a| a == "--minimized") => show_main(app.handle()),
+                None => {}
             }
             scheduler::start(app.handle().clone());
             telegram::start(app.handle().clone());
